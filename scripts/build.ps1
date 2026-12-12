@@ -34,12 +34,18 @@ try {
   Copy-Item -LiteralPath (Join-Path $root 'package.json') -Destination $appPath
   Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $folder
   Write-Host 'Running offline smoke test'
-  $process = Start-Process -FilePath (Join-Path $folder 'SteamGiftBrowser.exe') -ArgumentList '--self-test' -WorkingDirectory $folder -PassThru
+  $logPath = Join-Path $work 'smoke.log'
+  $errorsPath = Join-Path $work 'smoke-errors.log'
+  $process = Start-Process -FilePath (Join-Path $folder 'SteamGiftBrowser.exe') -ArgumentList '--self-test' -WorkingDirectory $folder -RedirectStandardOutput $logPath -RedirectStandardError $errorsPath -PassThru
   if (-not $process.WaitForExit(60000)) {
     $process.Kill()
     throw 'Smoke test timed out'
   }
-  if ($process.ExitCode -ne 0) { throw "Smoke test failed ($($process.ExitCode))" }
+  if (Test-Path $logPath) { Get-Content -LiteralPath $logPath | Write-Host }
+  if ($process.ExitCode -ne 0) {
+    if (Test-Path $errorsPath) { Get-Content -LiteralPath $errorsPath | Write-Host }
+    throw "Smoke test failed ($($process.ExitCode))"
+  }
   $newZip = Join-Path $work 'built.zip'
   [IO.Compression.ZipFile]::CreateFromDirectory($folder,$newZip,[IO.Compression.CompressionLevel]::Fastest,$true)
   Move-Item -LiteralPath $newZip -Destination $zip -Force

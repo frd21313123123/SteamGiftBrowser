@@ -262,6 +262,47 @@ app.on('login',(event,contents,details,auth,callback)=>{
     callback(net.user,net.password)
   else callback()
 })
+async function proxySmoke(tab){
+  // Disposable loopback server with a random password, no forwarding. This is
+  // used only in the blank self-test profile during Windows packaging.
+  const {createServer}=await import('node:http')
+  const target='http://sgb-test.invalid/check'
+  const user='smoke'
+  const password=randomUUID()
+  const token='Basic '+Buffer.from(user+':'+password).toString('base64')
+  let challenged=false,verified=false
+  const server=createServer((req,res)=>{
+    if(req.url!==target){res.writeHead(404);res.end();return}
+    if(req.headers['proxy-authorization']!==token){
+      challenged=true
+      res.writeHead(407,{'Proxy-Authenticate':'Basic realm="SGB test"','Content-Length':'0'})
+      res.end()
+      return
+    }
+    verified=true
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'})
+    res.end('<!doctype html><title>Proxy test</title><p>local-proxy-ok</p>')
+  })
+  server.on('connect',(_req,socket)=>socket.destroy())
+  await new Promise((resolve,reject)=>{
+    server.once('error',reject)
+    server.listen(0,'127.0.0.1',resolve)
+  })
+  try{
+    await setNetwork({mode:'http',host:'127.0.0.1',port:server.address().port,user,password},false)
+    const resolved=await web.resolveProxy(target)
+    if(!resolved.includes('127.0.0.1:'+server.address().port))throw Error('Missing local proxy route')
+    const wc=tab.view.webContents
+    await wc.loadURL(target)
+    const isolated=await wc.executeJavaScript("document.body.innerText.trim()==='local-proxy-ok' && typeof window.desk==='undefined' && typeof require==='undefined'")
+    if(!challenged||!verified||!isolated)throw Error('Proxy test failed: '+[challenged,verified,isolated].join(' '))
+    console.log('PASS: authenticated HTTP proxy, real browser tab and isolated renderer')
+  }finally{
+    server.closeAllConnections()
+    server.close()
+  }
+}
+
 async function start(){
   await app.whenReady()
   Menu.setApplicationMenu(null)
@@ -304,12 +345,13 @@ async function start(){
   if(note)showError(note)
   if(selftest){
     await new Promise(resolve=>setTimeout(resolve,750))
-    const healthy=await shell.executeJavaScript("document.getElementById('game').options.length===12 && !!document.querySelector('#tabList .tab')")
+    const healthy=await shell.executeJavaScript("document.getElementById('game').options.length===12 && !!document.querySelector('#tabList .tab') && typeof navigator.locks?.request==='function'")
     const p=current()
     mount(p)
     await p.view.webContents.loadURL("about:blank")
     const sandbox=await p.view.webContents.executeJavaScriptInIsolatedWorld(991,[{code:"typeof require==='undefined'&&typeof window.desk==='undefined'"}])
     if(!healthy||!sandbox||failures.length)throw Error('UI smoke test failed: '+[healthy,sandbox,...failures].join(' '))
+    await proxySmoke(p)
     app.exit(0)
     return
   }
