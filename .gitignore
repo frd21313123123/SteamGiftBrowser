@@ -1,0 +1,13 @@
+node_modules/
+dist/
+tmp/
+*.local
+*.log
+.env*
+*.zip
+*.exe
+*.user
+.DS_Store
+.vscode/
+secrets/
+profile/

@@ -1,0 +1,58 @@
+name: Windows browser
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run unit and controller tests
+        run: node --test
+      - name: Verify runtime, package and smoke-test the browser
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SteamGiftBrowser-Windows-x64
+          path: dist/SteamGiftBrowser-Windows-x64.zip*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SteamGiftBrowser-Windows-x64
+          path: dist
+      - name: Publish portable binary with checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum --check SteamGiftBrowser-Windows-x64.zip.sha256
+          gh release create "build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Steam Gift Browser • Windows x64 • #$GITHUB_RUN_NUMBER" \
+            --notes "Portable Windows x64. Extract the entire ZIP and run SteamGiftBrowser.exe. Unsigned experimental build. See README before use." \
+            SteamGiftBrowser-Windows-x64.zip SteamGiftBrowser-Windows-x64.zip.sha256

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Steam Gift Browser</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="stylesheet" href="shell.css">
+  <script type="module" src="shell.mjs"></script>
+  <link rel="stylesheet" href="panel.css">
+  <script type="module" src="panel.mjs"></script>
+</head>
+<body>
+<div id="bar">
+  <div class="strip">
+    <strong class="brand"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"><path d="M2 9h20v5H2zM4 14v8h16v-8M12 9v13M12 9C-1 9 6-5 12 9C18-5 25 9 12 9"/></svg>Gift Browser</strong>
+    <div id="tabList" role="tablist"></div>
+    <button id="plus" title="Новая вкладка (Ctrl+T)">＋</button>
+  </div>
+  <div class="toolbar">
+    <button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button>
+    <button id="reload" title="Обновить (Ctrl+R)">↻</button>
+    <button id="homeButton" title="На стартовую страницу">⌂</button>
+    <div class="urlWrap"><span id="protocol"></span><input id="url" aria-label="Адрес или поиск" placeholder="Введи адрес или запрос для поиска" autocomplete="off" spellcheck="false" dir="ltr"></div>
+    <button id="networkButton" title="Настройки прокси"><i></i><span id="networkTag">Сеть</span></button>
+    <button id="giftButton">Подарки</button>
+  </div>
+</div>
+<div id="landing">
+  <div class="cover">
+    <div class="kicker">GIFT BROWSER &nbsp; / &nbsp; НОВАЯ ВКЛАДКА</div>
+    <h2>Куда перейдём?</h2>
+    <div id="shortcuts">
+      <button data-url="https://store.steampowered.com/?l=russian"><span>01</span>Магазин Steam <b>↗</b></button>
+      <button data-url="https://funpay.com/"><span>02</span>FunPay <b>↗</b></button>
+      <button data-url="https://steamcommunity.com/my/friends/"><span>03</span>Друзья <b>↗</b></button>
+      <button data-url="https://store.steampowered.com/cart/?l=russian"><span>04</span>Корзина <b>↗</b></button>
+    </div>
+    <button id="quickNet"><i></i><span id="route">Настроить сеть</span> &nbsp; ›</button>
+    <p>Ctrl+L — ввод адреса &nbsp; · &nbsp; Ctrl+T — новая вкладка &nbsp; · &nbsp; Ctrl+W — закрыть</p>
+  </div>
+  <div id="problem" hidden><h2>Не удалось открыть страницу</h2><p id="reason"></p>
+    <button id="retry">Повторить</button> <button id="settings">Проверить сеть</button>
+  </div>
+</div>
+<aside id="network" hidden>
+  <header><h1>Подключение</h1><button id="netClose" class="link">К заказу</button></header>
+  <main>
+    <span class="kicker">ДЛЯ ВСЕХ ВКЛАДОК</span>
+    <section>
+      <label>Режим<select id="netMode">
+        <option value="system">Системные настройки</option>
+        <option value="direct">Без прокси</option>
+        <option value="http">HTTP</option>
+        <option value="https">HTTPS</option>
+        <option value="socks5">SOCKS5</option>
+      </select></label>
+      <div id="netServer" hidden>
+        <label>Адрес сервера<input id="netHost" placeholder="proxy.example.com" autocomplete="off" spellcheck="false"></label>
+        <label>Порт<input id="netPort" placeholder="8080" inputmode="numeric" maxlength="5"></label>
+        <div id="netAuth">
+          <label>Логин <small>необязательно</small><input id="netUser" autocomplete="off" maxlength="256"></label>
+          <label>Пароль<input id="netPass" type="password" autocomplete="off" maxlength="1024"></label>
+          <p>Браузер не записывает логин и пароль в файл настроек. При следующем запуске введи их заново.</p>
+        </div>
+        <div class="note" id="socksInfo" hidden>SOCKS5 поддерживается без авторизации.</div>
+      </div>
+      <button id="applyNet" class="main">Применить</button>
+      <button id="testNet">Проверить текущее подключение</button>
+      <p class="tiny">Проверка отправит запрос к store.steampowered.com без cookies. При смене режима браузер предложит закрыть вкладки.</p>
+      <div class="note" role="status" id="netMessage" hidden></div>
+    </section>
+    <p class="warn">Используй только доверенные серверы. Для прокси с паролем выбирай HTTPS. Страна магазина должна соответствовать месту проживания. Региональные условия Steam сохраняются.</p>
+  </main>
+</aside>
+<aside id="gifts">
+
+<header>
+  <svg aria-hidden="true" width="36" height="36" viewBox="0 0 36 36" fill="none">
+    <rect width="36" height="36" rx="11" fill="#83E7C3"/>
+    <path d="M8 14h20v5H8zM10 19v9h16v-9M18 14v14M18 14C8 14 10 5 15 9q2 2 3 5c10 0 8-9 3-5q-2 2-3 5" stroke="#132F31" stroke-width="2" stroke-linejoin="round"/>
+  </svg>
+  <div><h1>Подарки</h1><span>STEAM &nbsp;/&nbsp; ЛОКАЛЬНО</span></div>
+  <button id="journal" class="link">Журнал</button>
+</header>
+<main>
+  <div id="status" role="status" aria-live="polite" hidden></div>
+  <div id="flow">
+    <div id="fresh">
+      <h2>Новый заказ</h2>
+      <p>Войди в нужный аккаунт в этом браузере. Проверь баланс и оставь корзину пустой.</p>
+      <div class="warn" id="tos">Valve запрещает автоматизацию действий в Steam. Возможны санкции для аккаунта. <a href="https://store.steampowered.com/subscriber_agreement/?l=russian#4" target="_blank" rel="noopener noreferrer">§ 4 соглашения Steam</a></div>
+      <section>
+        <label>Номер заказа <small>для проверки повторов</small><input id="key" autocomplete="off" placeholder="Например, #AB123456" maxlength="41"></label>
+        <label>Игра<select id="game"></select></label>
+        <div id="custom" hidden>
+          <label>AppID или ссылка на игру<input id="app" placeholder="427520" autocomplete="off" maxlength="340"></label>
+          <label>SubID издания <small>если известен</small><input id="sub" placeholder="Выбор по цене в магазине" inputmode="numeric" maxlength="10"></label>
+        </div>
+        <div class="divider"></div>
+        <label>Профиль получателя<input id="who" autocomplete="off" placeholder="Ссылка на профиль или SteamID64" maxlength="340"></label>
+        <label>Ник для поиска<input id="nick" autocomplete="off" placeholder="Имя друга в Steam" maxlength="64"></label>
+        <div id="preWarn" class="note" hidden></div>
+        <button id="start" class="main">Открыть игру в Steam ↗</button>
+      </section>
+      <p class="tiny">Заказ вводится вручную. Вход и коды Steam Guard остаются на сайте Steam. Каждую покупку ты подтверждаешь отдельно.</p>
+    </div>
+    <div id="active" hidden>
+      <div class="pair"><span id="order" class="kicker"></span><button id="cancel" class="link subtle">Снять заказ</button></div>
+      <h2 id="name"></h2>
+      <p id="identity" class="mono"></p>
+      <div id="caution" class="warn" hidden></div>
+      <section class="compact">
+        <div class="pair"><b id="nickname" dir="auto"></b><button id="copy" class="link">Копировать ник</button></div>
+        <div class="pair"><span id="steamid" class="mono"></span><button id="profile" class="link">Профиль ↗</button></div>
+        <p class="tiny">Получатель должен быть в друзьях. Сверь профиль до оплаты.</p>
+      </section>
+      <ol id="progress"><li>Игра</li><li>Корзина</li><li>Друг</li><li>Оплата</li></ol>
+      <section id="stepStore" hidden>
+        <h3>Выбери издание</h3>
+        <p>Открой вкладку игры. Когда она загрузится, прочитай цены с этой страницы.</p>
+        <div class="row"><button id="openGame">Игра ↗</button><button id="read" class="main">Проверить цену</button></div>
+        <div id="quoteWrap" hidden>
+          <label>Предложение Steam<select id="offers"></select></label>
+          <div class="quote"><strong id="fee"></strong><small id="package"></small></div>
+          <p>Команда добавит игру, проверит корзину и попробует открыть выбор друга. Оставь вкладку активной. Списания не будет.</p>
+          <button id="prepare" class="main">Подготовить подарок</button>
+        </div>
+      </section>
+      <section id="stepCart" hidden>
+        <h3>Корзина Steam</h3>
+        <p>В корзине должна быть одна игра. Проверь издание и цену. Команда попробует выбрать «Это подарок» и открыть список друзей.</p>
+        <div class="row"><button id="openCart">Корзина ↗</button><button id="gift" class="main">Оформить подарок</button></div>
+        <button id="manualFriend" class="link">Уже открыл выбор друга в Steam</button>
+        <button id="again" class="link subtle">Вернуться к цене игры</button>
+      </section>
+      <section id="stepFriend" hidden>
+        <h3>Выбери друга</h3>
+        <p>В окне подарка открой выбор получателя. Найди друга и сравни его профиль со ссылкой в заказе. Ник может повторяться.</p>
+        <button id="search">Ввести ник в поиск друзей</button>
+        <button id="verified" class="main">Я сверил и выбрал получателя</button>
+      </section>
+      <section id="stepReview" hidden>
+        <h3>Подтверждение в Steam</h3>
+        <p>В Steam проверь игру, получателя, дату отправки, сумму и способ оплаты. Для баланса выбери кошелёк Steam. Сам прочти и прими условия, если согласен. Дальше выбери один способ — через панель или кнопкой в Steam.</p>
+        <div id="dispatch">
+          <div class="warn">Отправка из панели экспериментальная. Для неё нужен отдельный доступ к странице оплаты. Valve может ограничить аккаунт за автоматизацию.</div>
+          <button id="review">Проверить итог в Steam</button>
+          <div id="ready" hidden>
+            <div class="quote" id="amount"></div>
+            <label class="check"><input id="authorization" type="checkbox">Я сверил аккаунт, профиль друга, состав, итог и срок отправки. Разрешаю одну покупку с кошелька Steam.</label>
+            <button id="send" class="main" disabled>Оплатить и отправить</button>
+          </div>
+          <button id="revoke" class="link">Отключить доступ к оплате</button>
+        </div>
+        <div id="attempt" class="warn" hidden>Команда отправки уже запускалась. Не нажимай «Купить» повторно. Проверь историю покупок Steam. При неопределённом результате дождись ответа магазина.</div>
+        <div class="note">После нажатия «Купить» дождись подтверждения Steam. Если результат неясен, проверь историю покупок перед повтором.</div>
+        <button id="purchases" class="link">Открыть историю покупок ↗</button>
+        <label class="check"><input id="success" type="checkbox">Steam подтвердил отправку этого подарка</label>
+        <button id="done" class="main" disabled>Записать в журнал</button>
+        <button id="backFriend" class="link">Вернуться к получателю</button>
+      </section>
+      <details>
+        <summary>Проверить прибыль в рублях</summary>
+        <label>К получению после комиссий, ₽<input type="text" inputmode="decimal" id="payout" placeholder="Сумма после вывода"></label>
+        <label>Расход на игру, ₽<input type="text" inputmode="decimal" id="cost" placeholder="Включая расходы на пополнение"></label>
+        <output id="result">Введи обе суммы</output>
+      </details>
+      <details>
+        <summary>Если Steam выглядит по-другому</summary>
+        <p>В магазине выбери нужное издание. В корзине переключи «Для моего аккаунта» на «Это подарок». Перейди к оформлению подарка. Если Steam запрещает отправку, остановись.</p>
+        <button id="manual" class="link">Я открыл выбор друга вручную</button>
+        <button id="past" class="link">История покупок Steam ↗</button>
+      </details>
+    </div>
+  </div>
+  <div id="log" hidden>
+    <h2>Журнал отправок</h2>
+    <p>Только твои отметки на этом устройстве. Статус принятия подарка проверяй в Steam.</p>
+    <div id="records"></div>
+    <button id="history" class="link">История покупок Steam ↗</button>
+    <button id="erase" class="link subtle">Очистить журнал</button>
+  </div>
+  <footer>Версия 0.1 &nbsp;·&nbsp; Steam Gift Browser</footer>
+</main>
+</aside><output id="notice" role="status" hidden></output></body></html>
