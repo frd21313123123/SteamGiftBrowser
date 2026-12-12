@@ -352,6 +352,9 @@ async function start(){
     const sandbox=await p.view.webContents.executeJavaScriptInIsolatedWorld(991,[{code:"typeof require==='undefined'&&typeof window.desk==='undefined'"}])
     if(!healthy||!sandbox||failures.length)throw Error('UI smoke test failed: '+[healthy,sandbox,...failures].join(' '))
     await proxySmoke(p)
+    const nonce=process.env.SGB_TEST_NONCE
+    if(/^[a-f0-9]{32}$/.test(nonce||''))
+      await writeFile(join(app.getPath('temp'),'sgb-test-'+nonce+'.ok'),nonce,{flag:'wx'})
     app.exit(0)
     return
   }

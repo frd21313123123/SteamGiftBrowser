@@ -23,13 +23,20 @@ jobs:
           package-manager-cache: false
       - name: Run unit and controller tests
         run: node --test
-      - name: Verify runtime, package and smoke-test the browser
+      - name: Install NSIS for the standalone EXE
         shell: pwsh
-        run: ./scripts/build.ps1
+        run: choco install nsis.install --version=3.13.0 -y --no-progress
+      - name: Verify runtime, build and launch both Windows distributions
+        shell: pwsh
+        run: ./scripts/build.ps1 -RequireExe
       - uses: actions/upload-artifact@v7
         with:
           name: SteamGiftBrowser-Windows-x64
-          path: dist/SteamGiftBrowser-Windows-x64.zip*
+          path: |
+            dist/SteamGiftBrowser-Windows-x64.exe
+            dist/SteamGiftBrowser-Windows-x64.exe.sha256
+            dist/SteamGiftBrowser-Windows-x64.zip
+            dist/SteamGiftBrowser-Windows-x64.zip.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -45,14 +52,17 @@ jobs:
         with:
           name: SteamGiftBrowser-Windows-x64
           path: dist
-      - name: Publish portable binary with checksum
+      - name: Verify and publish EXE, ZIP and SHA-256 files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           cd dist
+          sha256sum --check SteamGiftBrowser-Windows-x64.exe.sha256
           sha256sum --check SteamGiftBrowser-Windows-x64.zip.sha256
           gh release create "build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Steam Gift Browser • Windows x64 • #$GITHUB_RUN_NUMBER" \
-            --notes "Portable Windows x64. Extract the entire ZIP and run SteamGiftBrowser.exe. Unsigned experimental build. See README before use." \
+            --notes "Windows x64. Скачай SteamGiftBrowser-Windows-x64.exe и запусти без установки. Вариант ZIP нужно распаковать целиком. Сборка без цифровой подписи. Перед использованием прочти README." \
+            SteamGiftBrowser-Windows-x64.exe SteamGiftBrowser-Windows-x64.exe.sha256 \
             SteamGiftBrowser-Windows-x64.zip SteamGiftBrowser-Windows-x64.zip.sha256

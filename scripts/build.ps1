@@ -1,4 +1,5 @@
 # Windows PowerShell 5.1 or PowerShell 7. A clean archive is assembled from an allowlist.
+param([switch]$RequireExe)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -12,7 +13,58 @@ $out = Join-Path $root 'dist'
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("sgb-" + [guid]::NewGuid().ToString('N'))
 $folder = Join-Path $work 'SteamGiftBrowser'
 $download = Join-Path $work $name
-$zip = Join-Path $out 'SteamGiftBrowser-Windows-x64.zip'
+
+function Find-NSISCompiler {
+  $cmd = Get-Command makensis.exe -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  foreach ($base in @([Environment]::GetFolderPath('ProgramFilesX86'), [Environment]::GetFolderPath('ProgramFiles'))) {
+    if (!$base) { continue }
+    $compiler = Join-Path $base 'NSIS\makensis.exe'
+    if (Test-Path -LiteralPath $compiler -PathType Leaf) { return $compiler }
+  }
+}
+
+function Test-BrowserLaunch([string]$binary, [string]$label) {
+  # Verify that the actual Electron process completes its tests. A successful
+  # exit code from an outer launcher alone is insufficient.
+  $previousNonce = $env:SGB_TEST_NONCE
+  $nonce = [guid]::NewGuid().ToString('N')
+  $receipt = Join-Path ([IO.Path]::GetTempPath()) "sgb-test-$nonce.ok"
+  $logPath = Join-Path $work "$label.log"
+  $errorsPath = Join-Path $work "$label-errors.log"
+  Write-Host "Testing $label from $([IO.Path]::GetFileName($binary))"
+  try {
+    $env:SGB_TEST_NONCE = $nonce
+    $process = Start-Process -FilePath $binary -ArgumentList '--self-test' -WorkingDirectory (Split-Path -Parent $binary) -RedirectStandardOutput $logPath -RedirectStandardError $errorsPath -PassThru
+    if (-not $process.WaitForExit(120000)) {
+      $process.Kill()
+      throw "$label smoke test timed out"
+    }
+    $process.WaitForExit()
+    if (Test-Path $logPath) { Get-Content -LiteralPath $logPath | Write-Host }
+    if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $receipt) -or (Get-Content -LiteralPath $receipt -Raw) -ne $nonce) {
+      if (Test-Path $errorsPath) { Get-Content -LiteralPath $errorsPath | Write-Host }
+      throw "$label did not confirm the browser and authenticated proxy test (exit $($process.ExitCode))"
+    }
+    Write-Host "PASS: $label started Electron and passed the UI and authenticated proxy checks."
+  } finally {
+    $env:SGB_TEST_NONCE = $previousNonce
+    Remove-Item -LiteralPath $receipt -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Publish-LocalBinary([string]$binary) {
+  $name = [IO.Path]::GetFileName($binary)
+  $target = Join-Path $out $name
+  $hash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+  Move-Item -LiteralPath $binary -Destination $target -Force
+  Set-Content -LiteralPath "$target.sha256" -Encoding ASCII -Value "$hash  $name"
+  Write-Host "Built $name ($((Get-Item -LiteralPath $target).Length) bytes) SHA256 $hash"
+}
+
+$compiler = Find-NSISCompiler
+if (!$compiler -and $RequireExe) { throw 'NSIS 3 is required to build the standalone EXE.' }
+if (!$compiler) { Write-Warning 'NSIS 3 missing. This local build produces ZIP only.' }
 New-Item -ItemType Directory -Force -Path $work,$out | Out-Null
 try {
   Write-Host "Downloading Electron $v for Windows x64"
@@ -33,25 +85,22 @@ try {
   foreach ($file in $files) { Copy-Item -LiteralPath (Join-Path $root "app/$file") -Destination $codePath }
   Copy-Item -LiteralPath (Join-Path $root 'package.json') -Destination $appPath
   Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $folder
-  Write-Host 'Running offline smoke test'
-  $logPath = Join-Path $work 'smoke.log'
-  $errorsPath = Join-Path $work 'smoke-errors.log'
-  $process = Start-Process -FilePath (Join-Path $folder 'SteamGiftBrowser.exe') -ArgumentList '--self-test' -WorkingDirectory $folder -RedirectStandardOutput $logPath -RedirectStandardError $errorsPath -PassThru
-  if (-not $process.WaitForExit(60000)) {
-    $process.Kill()
-    throw 'Smoke test timed out'
+  Test-BrowserLaunch (Join-Path $folder 'SteamGiftBrowser.exe') 'unpacked'
+  $zip = Join-Path $work 'SteamGiftBrowser-Windows-x64.zip'
+  [IO.Compression.ZipFile]::CreateFromDirectory($folder,$zip,[IO.Compression.CompressionLevel]::Fastest,$true)
+  if ($compiler) {
+    $exe = Join-Path $work 'SteamGiftBrowser-Windows-x64.exe'
+    $version = $meta.version
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeric application version' }
+    Write-Host 'Packaging single-file Windows EXE'
+    & $compiler /V2 /INPUTCHARSET UTF8 "/DVERSION=$version" "/DSTAGE=$folder" "/DARTIFACT=$exe" (Join-Path $PSScriptRoot 'portable.nsi')
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'NSIS failed to build the executable.' }
+    # The test must not be able to load any files from the original staged tree.
+    Remove-Item -LiteralPath $folder -Recurse -Force
+    Test-BrowserLaunch $exe 'standalone'
+    Publish-LocalBinary $exe
   }
-  if (Test-Path $logPath) { Get-Content -LiteralPath $logPath | Write-Host }
-  if ($process.ExitCode -ne 0) {
-    if (Test-Path $errorsPath) { Get-Content -LiteralPath $errorsPath | Write-Host }
-    throw "Smoke test failed ($($process.ExitCode))"
-  }
-  $newZip = Join-Path $work 'built.zip'
-  [IO.Compression.ZipFile]::CreateFromDirectory($folder,$newZip,[IO.Compression.CompressionLevel]::Fastest,$true)
-  Move-Item -LiteralPath $newZip -Destination $zip -Force
-  $hash=(Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-  Set-Content -LiteralPath "$zip.sha256" -Encoding ASCII -Value "$hash  SteamGiftBrowser-Windows-x64.zip"
-  Write-Host "Built $zip"
+  Publish-LocalBinary $zip
 } finally {
   Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
